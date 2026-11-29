@@ -372,3 +372,60 @@ pub fn show_in_folder(file: &Path) {
         .arg(format!("/select,{}", file.display()))
         .spawn();
 }
+
+/// Let the user pick a JPEG or PNG picture (`label` names the file type).
+pub fn choose_picture(label: &str) -> Option<PathBuf> {
+    use windows::core::{HSTRING, PCWSTR};
+    use windows::Win32::System::Com::{
+        CoCreateInstance, CoInitializeEx, CoTaskMemFree, CLSCTX_INPROC_SERVER,
+        COINIT_APARTMENTTHREADED,
+    };
+    use windows::Win32::UI::Shell::Common::COMDLG_FILTERSPEC;
+    use windows::Win32::UI::Shell::{FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH};
+    let name = HSTRING::from(format!("{label} (*.jpg, *.png)"));
+    let spec = HSTRING::from("*.jpg;*.jpeg;*.png");
+    // SAFETY: plain COM calls on this thread; strings outlive the dialog.
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let dialog: IFileOpenDialog =
+            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        let filters = [COMDLG_FILTERSPEC {
+            pszName: PCWSTR(name.as_ptr()),
+            pszSpec: PCWSTR(spec.as_ptr()),
+        }];
+        dialog.SetFileTypes(&filters).ok()?;
+        dialog.Show(None).ok()?;
+        let item = dialog.GetResult().ok()?;
+        let path = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let text = path.to_string().ok();
+        CoTaskMemFree(Some(path.0 as *const _));
+        text.map(PathBuf::from)
+    }
+}
+
+/// Let the user pick any colour, starting from `initial`.
+pub fn choose_color(initial: [u8; 3]) -> Option<[u8; 3]> {
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::UI::Controls::Dialogs::{
+        ChooseColorW, CC_FULLOPEN, CC_RGBINIT, CHOOSECOLORW,
+    };
+    let [r, g, b] = initial.map(u32::from);
+    let mut custom = [COLORREF(0x00FF_FFFF); 16];
+    let mut cc = CHOOSECOLORW {
+        lStructSize: std::mem::size_of::<CHOOSECOLORW>() as u32,
+        rgbResult: COLORREF(r | (g << 8) | (b << 16)),
+        lpCustColors: custom.as_mut_ptr(),
+        Flags: CC_FULLOPEN | CC_RGBINIT,
+        ..Default::default()
+    };
+    // SAFETY: `cc` and `custom` live until the dialog returns.
+    let chosen = unsafe { ChooseColorW(&mut cc) }.as_bool();
+    chosen.then(|| {
+        let c = cc.rgbResult.0;
+        [
+            (c & 0xFF) as u8,
+            ((c >> 8) & 0xFF) as u8,
+            ((c >> 16) & 0xFF) as u8,
+        ]
+    })
+}

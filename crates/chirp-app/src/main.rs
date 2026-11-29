@@ -5,7 +5,10 @@
 //! * `--background`: start hidden (used by autostart); the tray icon opens it;
 //! * `--apply-machine`: update the shared picture and the lock screen for all
 //!   users, without a window (used by the SYSTEM start-up task);
-//! * `--setup-machine`: set up for all users (started elevated by the app).
+//! * `--setup-machine`: set up for all users (run by the installer);
+//! * `--save-machine`: change what is shown for all users (started with
+//!   administrator rights by the app);
+//! * `--remove-machine`: undo the setup (run by the uninstaller).
 
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
@@ -51,6 +54,9 @@ fn main() {
     }
     if has("--setup-machine") {
         std::process::exit(machine::setup_machine(&args));
+    }
+    if has("--save-machine") {
+        std::process::exit(machine::save_machine(&args));
     }
 
     #[cfg(windows)]
@@ -105,10 +111,8 @@ fn run(background: bool) -> Result<(), slint::PlatformError> {
     {
         ui.window().set_size(slint::LogicalSize::new(w, h));
     }
-    match std::env::var("CHIRP_CONFIRM").as_deref() {
-        Ok("remove") => ui.set_confirm_remove(1),
-        Ok(_) => ui.set_confirm_admin(true),
-        Err(_) => {}
+    if std::env::var("CHIRP_CONFIRM").as_deref() == Ok("remove") {
+        ui.set_confirm_remove(1);
     }
     refresh();
     if !background {
@@ -195,24 +199,11 @@ fn fill_texts(ui: &AppWindow, l: &Localizer) {
         set_settings_lockscreen => "settings-lockscreen",
         set_settings_lockscreen_desc => "settings-lockscreen-desc",
         set_settings_picture => "settings-picture",
-        set_settings_source => "settings-source",
-        set_settings_source_desc => "settings-source-desc",
         set_settings_region => "settings-region",
         set_settings_region_desc => "settings-region-desc",
         set_settings_resolution => "settings-resolution",
         set_settings_pause => "settings-pause",
         set_settings_pause_desc => "settings-pause-desc",
-        set_settings_admin => "settings-admin",
-        set_settings_admin_title => "settings-admin-title",
-        set_settings_admin_desc => "settings-admin-desc",
-        set_settings_admin_button => "settings-admin-button",
-        set_admin_confirm_title => "admin-confirm-title",
-        set_admin_confirm_intro => "admin-confirm-intro",
-        set_admin_step_copy => "admin-step-copy",
-        set_admin_step_lock => "admin-step-lock",
-        set_admin_step_signin => "admin-step-signin",
-        set_admin_confirm_uac => "admin-confirm-uac",
-        set_admin_confirm_ok => "admin-confirm-ok",
         set_cancel => "cancel",
         set_label_baseline => "label-baseline",
         set_about_text => "about-text",
@@ -235,11 +226,17 @@ fn fill_texts(ui: &AppWindow, l: &Localizer) {
         set_settings_clear_button => "settings-clear-button",
         set_clear_confirm_title => "clear-confirm-title",
         set_clear_confirm_text => "clear-confirm-text",
-        set_settings_unsetup => "settings-unsetup",
-        set_settings_unsetup_desc => "settings-unsetup-desc",
-        set_unsetup_confirm_title => "unsetup-confirm-title",
-        set_unsetup_confirm_text => "unsetup-confirm-text",
         set_remove_button => "remove-button",
+        set_settings_show_desc => "settings-show-desc",
+        set_picture_choose => "picture-choose",
+        set_picture_none => "picture-none",
+        set_color_choose => "color-choose",
+        set_color_custom => "color-custom",
+        set_color_custom_button => "color-custom-button",
+        set_save => "save",
+        set_save_later => "save-later",
+        set_save_later_desc => "save-later-desc",
+        set_settings_machine_note => "settings-machine-note",
     );
     let mut regions = vec![SharedString::from(l.t("settings-region-auto", &[]))];
     regions.extend(
@@ -248,11 +245,24 @@ fn fill_texts(ui: &AppWindow, l: &Localizer) {
             .map(|(_, name)| SharedString::from(*name)),
     );
     ui.set_regions(ModelRc::new(VecModel::from(regions)));
-    let sources: Vec<SharedString> = model::SOURCES
+    let choices: Vec<ChoiceItem> = model::SOURCES
         .iter()
-        .map(|(_, id)| l.t(id, &[]).into())
+        .map(|(_, name, desc)| ChoiceItem {
+            title: l.t(name, &[]).into(),
+            desc: l.t(desc, &[]).into(),
+        })
         .collect();
-    ui.set_sources(ModelRc::new(VecModel::from(sources)));
+    ui.set_choices(ModelRc::new(VecModel::from(choices)));
+    let colors: Vec<ColorItem> = model::COLORS
+        .iter()
+        .map(|hex| ColorItem {
+            value: slint_color(hex),
+            name: (*hex).into(),
+        })
+        .collect();
+    ui.set_colors1(ModelRc::new(VecModel::from(colors[..8].to_vec())));
+    ui.set_colors2(ModelRc::new(VecModel::from(colors[8..16].to_vec())));
+    ui.set_colors3(ModelRc::new(VecModel::from(colors[16..].to_vec())));
     let pauses: Vec<SharedString> = ["pause-off", "pause-day", "pause-week", "pause-month"]
         .iter()
         .map(|id| l.t(id, &[]).into())
@@ -290,19 +300,138 @@ fn user_config() -> Config {
 }
 
 fn effective_config() -> Config {
-    Config::load(&user_paths().config_files).unwrap_or_default()
+    Config::load_for(&user_paths()).unwrap_or_default()
+}
+
+fn slint_color(hex: &str) -> slint::Color {
+    let [r, g, b] = chirp_core::config::parse_color(hex).unwrap_or([0, 0x63, 0xB1]);
+    slint::Color::from_rgb_u8(r, g, b)
+}
+
+thread_local! {
+    /// A picture chosen in the settings, not saved yet.
+    static CHOSEN_PICTURE: RefCell<Option<std::path::PathBuf>> = const { RefCell::new(None) };
+    /// A custom colour chosen in the settings (`#RRGGBB`).
+    static CUSTOM_COLOR: RefCell<String> = RefCell::new(chirp_core::DEFAULT_COLOR.to_string());
+}
+
+/// Show what is shown (the picture section) as saved.
+fn load_picture_settings(ui: &AppWindow, cfg: &Config) {
+    ui.set_choice(model::source_index(cfg.source));
+    ui.set_region_index(model::region_index(&cfg.market));
+    ui.set_resolution_index(match cfg.resolution {
+        Resolution::Uhd => 0,
+        Resolution::FullHd => 1,
+    });
+    let index = model::COLORS
+        .iter()
+        .position(|c| c.eq_ignore_ascii_case(cfg.color.trim()));
+    ui.set_color_index(index.map_or(-1, |i| i as i32));
+    CUSTOM_COLOR.with(|c| *c.borrow_mut() = cfg.color.clone());
+    ui.set_custom_color(slint_color(&cfg.color));
+    CHOSEN_PICTURE.with(|c| *c.borrow_mut() = None);
+    ui.set_pic_file(
+        cfg.picture
+            .as_deref()
+            .and_then(|p| std::path::Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default()
+            .into(),
+    );
+}
+
+/// "Save" (`later` = false) or "From the next restart" (`later` = true).
+fn save_picture(ui: &AppWindow, l: &Localizer, later: bool) {
+    let mut cfg = if machine::is_set_up() {
+        effective_config()
+    } else {
+        user_config()
+    };
+    cfg.source = model::source_from(ui.get_choice());
+    cfg.market = model::region_code(ui.get_region_index()).to_string();
+    cfg.resolution = if ui.get_resolution_index() == 1 {
+        Resolution::FullHd
+    } else {
+        Resolution::Uhd
+    };
+    let index = ui.get_color_index();
+    cfg.color = if index >= 0 {
+        model::COLORS
+            .get(index as usize)
+            .unwrap_or(&chirp_core::DEFAULT_COLOR)
+            .to_string()
+    } else {
+        CUSTOM_COLOR.with(|c| c.borrow().clone())
+    };
+    let chosen = CHOSEN_PICTURE.with(|c| c.borrow().clone());
+    if cfg.source == chirp_core::Source::Picture && chosen.is_none() && cfg.picture.is_none() {
+        ui.set_save_status(l.t("picture-none", &[]).into());
+        return;
+    }
+    let done = l.t(if later { "saved-later" } else { "saved" }, &[]);
+    trace(&format!("save source={} later={later}", cfg.source.name()));
+
+    if machine::is_set_up() {
+        // Installed: the settings apply to everyone; Windows asks for rights.
+        let args = machine::picture_args(
+            &cfg,
+            chosen.as_deref().map(|p| p.to_string_lossy()).as_deref(),
+            later,
+        );
+        ui.set_busy(true);
+        std::thread::spawn(move || {
+            let ok = machine::save_elevated(&args);
+            let _ = slint::invoke_from_event_loop(move || {
+                let l = Localizer::new(None);
+                with_window(|ui| {
+                    ui.set_busy(false);
+                    ui.set_save_status(if ok { done } else { l.t("admin-failed", &[]) }.into());
+                    if ok {
+                        load_picture_settings(ui, &effective_config());
+                    }
+                });
+                if ok && !later {
+                    update(true);
+                }
+            });
+        });
+        return;
+    }
+
+    let paths = user_paths();
+    if let Some(src) = chosen {
+        let dir = paths
+            .config_file
+            .parent()
+            .map(std::path::Path::to_path_buf)
+            .unwrap_or_else(|| paths.data_dir.clone());
+        match chirp_core::import_picture(&src, &dir) {
+            Ok(kept) => cfg.picture = Some(kept.to_string_lossy().to_string()),
+            Err(e) => {
+                ui.set_save_status(l.t("error", &[("reason", &e.to_string())]).into());
+                return;
+            }
+        }
+    }
+    cfg.hold_boot = if later { chirp_core::boot_time() } else { None };
+    if let Err(e) = cfg.save(&paths.config_file) {
+        ui.set_save_status(l.t("error", &[("reason", &e.to_string())]).into());
+        return;
+    }
+    ui.set_save_status(done.into());
+    load_picture_settings(ui, &cfg);
+    if !later {
+        update(true);
+    } else {
+        refresh();
+    }
 }
 
 fn load_settings(ui: &AppWindow, _l: &Localizer) {
     let cfg = effective_config();
     ui.set_desktop(cfg.desktop);
     ui.set_lockscreen(cfg.lockscreen);
-    ui.set_source_index(model::source_index(cfg.source));
-    ui.set_region_index(model::region_index(&cfg.market));
-    ui.set_resolution_index(match cfg.resolution {
-        Resolution::Uhd => 0,
-        Resolution::FullHd => 1,
-    });
+    load_picture_settings(ui, &cfg);
     ui.set_pause_index(model::pause_index(
         cfg.paused_until.as_deref(),
         &chirp_core::today(),
@@ -322,13 +451,6 @@ fn save_settings(ui: &AppWindow) {
     let mut cfg = user_config();
     cfg.desktop = ui.get_desktop();
     cfg.lockscreen = ui.get_lockscreen();
-    cfg.source = model::source_from(ui.get_source_index());
-    cfg.market = model::region_code(ui.get_region_index()).to_string();
-    cfg.resolution = if ui.get_resolution_index() == 1 {
-        Resolution::FullHd
-    } else {
-        Resolution::Uhd
-    };
     cfg.fit = model::fit_from(ui.get_fit_index());
     cfg.screens = if ui.get_screens_index() == 1 {
         Screens::Primary
@@ -409,12 +531,45 @@ fn connect(ui: &AppWindow, l: Rc<Localizer>) {
         });
     }
     {
+        let weak = ui.as_weak();
         let l = l.clone();
-        ui.on_setup_machine(move || machine::start_setup(&l));
+        ui.on_choose_picture(move || {
+            if let Some(ui) = weak.upgrade() {
+                if let Some(path) = platform::choose_picture(&l.t("source-picture", &[])) {
+                    ui.set_pic_file(
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_default()
+                            .into(),
+                    );
+                    CHOSEN_PICTURE.with(|c| *c.borrow_mut() = Some(path));
+                }
+            }
+        });
     }
     {
+        let weak = ui.as_weak();
+        ui.on_choose_color(move || {
+            if let Some(ui) = weak.upgrade() {
+                let current = CUSTOM_COLOR.with(|c| c.borrow().clone());
+                let start = chirp_core::config::parse_color(&current).unwrap_or([0, 0x63, 0xB1]);
+                if let Some([r, g, b]) = platform::choose_color(start) {
+                    let hex = format!("#{r:02X}{g:02X}{b:02X}");
+                    ui.set_custom_color(slint_color(&hex));
+                    ui.set_color_index(-1);
+                    CUSTOM_COLOR.with(|c| *c.borrow_mut() = hex);
+                }
+            }
+        });
+    }
+    {
+        let weak = ui.as_weak();
         let l = l.clone();
-        ui.on_remove_machine(move || machine::start_remove(&l));
+        ui.on_save_picture(move |later| {
+            if let Some(ui) = weak.upgrade() {
+                save_picture(&ui, &l, later);
+            }
+        });
     }
     ui.on_clear_data(|| {
         machine::clear_user_data();
@@ -583,6 +738,7 @@ pub fn update(manual: bool) {
                         l.t("already-current", &[("title", &model::title(&l, picture))])
                     }
                     Ok(Outcome::Paused { until }) => l.t("paused", &[("date", until)]),
+                    Ok(Outcome::Held) => l.t("held", &[]),
                     Ok(Outcome::Unchanged { reason, .. }) => {
                         l.t("unchanged", &[("reason", reason)])
                     }

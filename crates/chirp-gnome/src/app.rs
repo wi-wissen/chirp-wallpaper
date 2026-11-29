@@ -131,7 +131,7 @@ fn user_config() -> Config {
 }
 
 fn effective_config() -> Config {
-    Config::load(&paths().config_files).unwrap_or_default()
+    Config::load_for(&paths()).unwrap_or_default()
 }
 
 /// Raw RGB pixels decoded off the main thread.
@@ -222,7 +222,7 @@ pub struct Ui {
     history_empty: gtk::Label,
     autostart: adw::SwitchRow,
     desktop: adw::SwitchRow,
-    source: adw::ComboRow,
+    choices: Vec<gtk::CheckButton>,
     region: adw::ComboRow,
     resolution: adw::ComboRow,
     pause: adw::ComboRow,
@@ -230,6 +230,13 @@ pub struct Ui {
     caption_switch: adw::SwitchRow,
     corner: adw::ComboRow,
     save_copies: adw::SwitchRow,
+    picture_row: adw::ActionRow,
+    color_row: adw::ActionRow,
+    color_button: gtk::ColorDialogButton,
+    save_status: gtk::Label,
+    save_buttons: (gtk::Button, gtk::Button),
+    /// A picture chosen in the settings, not saved yet.
+    chosen_picture: RefCell<Option<PathBuf>>,
     current: RefCell<Option<Picture>>,
     current_file: RefCell<Option<PathBuf>>,
     items: RefCell<Vec<CachedPicture>>,
@@ -405,12 +412,6 @@ impl Ui {
             .build();
         general.add(&autostart);
         general.add(&desktop);
-        let source_names: Vec<String> = ui::SOURCES.iter().map(|(_, id)| l.t(id, &[])).collect();
-        let source = combo(
-            &l.t("settings-source", &[]),
-            &l.t("settings-source-desc", &[]),
-            &source_names,
-        );
         let mut region_names = vec![l.t("settings-region-auto", &[])];
         region_names.extend(ui::REGIONS.iter().map(|(_, n)| n.to_string()));
         let region = combo(
@@ -432,13 +433,76 @@ impl Ui {
             &l.t("settings-pause-desc", &[]),
             &pauses,
         );
+        general.add(&pause);
+        // What is shown: four choices, kept until "Save".
         let picture_group = adw::PreferencesGroup::builder()
             .title(l.t("settings-picture", &[]))
+            .description(l.t("settings-show-desc", &[]))
             .build();
-        picture_group.add(&source);
+        let mut choices: Vec<gtk::CheckButton> = Vec::new();
+        for (_, name, desc) in ui::SOURCES {
+            let check = gtk::CheckButton::new();
+            if let Some(first) = choices.first() {
+                check.set_group(Some(first));
+            }
+            let row = adw::ActionRow::builder()
+                .title(l.t(name, &[]))
+                .subtitle(l.t(desc, &[]))
+                .activatable_widget(&check)
+                .build();
+            row.add_prefix(&check);
+            picture_group.add(&row);
+            choices.push(check);
+        }
         picture_group.add(&region);
         picture_group.add(&resolution);
-        picture_group.add(&pause);
+        let picture_row = adw::ActionRow::builder()
+            .title(l.t("picture-none", &[]))
+            .build();
+        let choose_button = gtk::Button::builder()
+            .label(l.t("picture-choose", &[]))
+            .valign(gtk::Align::Center)
+            .build();
+        picture_row.add_suffix(&choose_button);
+        picture_group.add(&picture_row);
+        let color_row = adw::ActionRow::builder()
+            .title(l.t("color-choose", &[]))
+            .build();
+        let color_button = gtk::ColorDialogButton::new(Some(
+            gtk::ColorDialog::builder()
+                .title(l.t("color-choose", &[]))
+                .with_alpha(false)
+                .build(),
+        ));
+        color_button.set_valign(gtk::Align::Center);
+        color_row.add_suffix(&color_button);
+        color_row.set_activatable_widget(Some(&color_button));
+        picture_group.add(&color_row);
+        let save_button = gtk::Button::builder()
+            .label(l.t("save", &[]))
+            .css_classes(["suggested-action"])
+            .build();
+        let later_button = gtk::Button::builder().label(l.t("save-later", &[])).build();
+        let buttons = gtk::Box::builder()
+            .orientation(gtk::Orientation::Horizontal)
+            .spacing(8)
+            .margin_top(12)
+            .build();
+        buttons.append(&save_button);
+        buttons.append(&later_button);
+        let save_status = label(&[]);
+        save_status.set_margin_top(6);
+        save_status.set_visible(false);
+        let later_desc = label(&["dim-label", "caption"]);
+        later_desc.set_text(&l.t("save-later-desc", &[]));
+        later_desc.set_margin_top(6);
+        let below = gtk::Box::builder()
+            .orientation(gtk::Orientation::Vertical)
+            .build();
+        below.append(&buttons);
+        below.append(&save_status);
+        below.append(&later_desc);
+        picture_group.add(&below);
         let prefs = adw::PreferencesPage::new();
         prefs.add(&general);
         prefs.add(&picture_group);
@@ -526,7 +590,7 @@ impl Ui {
             history_empty,
             autostart,
             desktop,
-            source,
+            choices,
             region,
             resolution,
             pause,
@@ -534,6 +598,12 @@ impl Ui {
             caption_switch,
             corner,
             save_copies,
+            picture_row,
+            color_row,
+            color_button,
+            save_status,
+            save_buttons: (save_button, later_button),
+            chosen_picture: RefCell::default(),
             current: RefCell::default(),
             current_file: RefCell::default(),
             items: RefCell::default(),
@@ -542,6 +612,10 @@ impl Ui {
         });
         ui.load_settings();
         ui.connect(app);
+        {
+            let ui2 = ui.clone();
+            choose_button.connect_clicked(move |_| ui2.choose_picture());
+        }
         // Start with the main button focused, not inside a selectable text.
         GtkWindowExt::set_focus(&ui.window, Some(&ui.update_button));
         ui
@@ -614,9 +688,19 @@ impl Ui {
             self.desktop
                 .connect_active_notify(move |_| ui.save_settings());
         }
-        for row in [&self.source, &self.region, &self.resolution] {
+        for check in &self.choices {
             let ui = self.clone();
-            row.connect_selected_notify(move |_| ui.save_settings());
+            check.connect_toggled(move |_| ui.show_choice_rows());
+        }
+        {
+            let ui = self.clone();
+            self.save_buttons
+                .0
+                .connect_clicked(move |_| ui.save_picture(false));
+            let ui = self.clone();
+            self.save_buttons
+                .1
+                .connect_clicked(move |_| ui.save_picture(true));
         }
         for row in [&self.fit, &self.corner] {
             let ui = self.clone();
@@ -651,14 +735,7 @@ impl Ui {
         let cfg = effective_config();
         self.autostart.set_active(autostart_enabled());
         self.desktop.set_active(cfg.desktop);
-        self.source
-            .set_selected(ui::source_index(cfg.source) as u32);
-        self.region
-            .set_selected(ui::region_index(&cfg.market) as u32);
-        self.resolution.set_selected(match cfg.resolution {
-            Resolution::Uhd => 0,
-            Resolution::FullHd => 1,
-        });
+        self.load_picture_settings(&cfg);
         self.pause.set_selected(
             ui::pause_index(cfg.paused_until.as_deref(), &chirp_core::today()) as u32,
         );
@@ -676,19 +753,140 @@ impl Ui {
         }
         let mut cfg = user_config();
         cfg.desktop = self.desktop.is_active();
-        cfg.source = ui::source_from(self.source.selected() as i32);
-        cfg.market = ui::region_code(self.region.selected() as i32).to_string();
-        cfg.resolution = if self.resolution.selected() == 1 {
-            Resolution::FullHd
-        } else {
-            Resolution::Uhd
-        };
         cfg.fit = FITS[(self.fit.selected() as usize).min(FITS.len() - 1)];
         cfg.caption = self.caption_switch.is_active();
         cfg.caption_position = CORNERS[(self.corner.selected() as usize).min(CORNERS.len() - 1)];
         cfg.save_copies = self.save_copies.is_active();
         self.corner.set_visible(cfg.caption);
         let _ = cfg.save(&paths().config_file);
+    }
+
+    /// Show the picture section as saved.
+    fn load_picture_settings(&self, cfg: &Config) {
+        let index = ui::source_index(cfg.source) as usize;
+        if let Some(check) = self.choices.get(index) {
+            check.set_active(true);
+        }
+        self.region
+            .set_selected(ui::region_index(&cfg.market) as u32);
+        self.resolution.set_selected(match cfg.resolution {
+            Resolution::Uhd => 0,
+            Resolution::FullHd => 1,
+        });
+        let [r, g, b] = cfg.rgb();
+        self.color_button.set_rgba(&gdk::RGBA::new(
+            f32::from(r) / 255.0,
+            f32::from(g) / 255.0,
+            f32::from(b) / 255.0,
+            1.0,
+        ));
+        *self.chosen_picture.borrow_mut() = None;
+        let name = cfg
+            .picture
+            .as_deref()
+            .and_then(|p| Path::new(p).file_name())
+            .map(|n| n.to_string_lossy().to_string());
+        self.picture_row
+            .set_title(&name.unwrap_or_else(|| self.l.t("picture-none", &[])));
+        self.show_choice_rows();
+    }
+
+    fn chosen_source(&self) -> chirp_core::Source {
+        let index = self.choices.iter().position(|c| c.is_active()).unwrap_or(0);
+        ui::source_from(index as i32)
+    }
+
+    /// Only the rows that belong to the chosen source.
+    fn show_choice_rows(&self) {
+        let source = self.chosen_source();
+        self.region.set_visible(source.is_daily());
+        self.resolution.set_visible(source.is_daily());
+        self.picture_row
+            .set_visible(source == chirp_core::Source::Picture);
+        self.color_row
+            .set_visible(source == chirp_core::Source::Color);
+    }
+
+    fn choose_picture(self: &Rc<Self>) {
+        let filter = gtk::FileFilter::new();
+        filter.add_mime_type("image/jpeg");
+        filter.add_mime_type("image/png");
+        filter.set_name(Some(&self.l.t("source-picture", &[])));
+        let dialog = gtk::FileDialog::builder()
+            .title(self.l.t("picture-choose", &[]).trim_end_matches(" …"))
+            .default_filter(&filter)
+            .modal(true)
+            .build();
+        let ui = self.clone();
+        dialog.open(
+            Some(&self.window),
+            None::<&gio::Cancellable>,
+            move |result| {
+                if let Some(path) = result.ok().and_then(|f| f.path()) {
+                    if let Some(name) = path.file_name() {
+                        ui.picture_row.set_title(&name.to_string_lossy());
+                    }
+                    *ui.chosen_picture.borrow_mut() = Some(path);
+                }
+            },
+        );
+    }
+
+    /// "Save" (`later` = false) or "From the next restart" (`later` = true).
+    fn save_picture(self: &Rc<Self>, later: bool) {
+        let paths = paths();
+        let mut cfg = user_config();
+        cfg.source = self.chosen_source();
+        cfg.market = ui::region_code(self.region.selected() as i32).to_string();
+        cfg.resolution = if self.resolution.selected() == 1 {
+            Resolution::FullHd
+        } else {
+            Resolution::Uhd
+        };
+        let rgba = self.color_button.rgba();
+        let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+        cfg.color = format!(
+            "#{:02X}{:02X}{:02X}",
+            byte(rgba.red()),
+            byte(rgba.green()),
+            byte(rgba.blue())
+        );
+        let chosen = self.chosen_picture.borrow().clone();
+        let show = |text: String| {
+            self.save_status.set_text(&text);
+            self.save_status.set_visible(true);
+        };
+        if cfg.source == chirp_core::Source::Picture && chosen.is_none() && cfg.picture.is_none() {
+            show(self.l.t("picture-none", &[]));
+            return;
+        }
+        if let Some(src) = chosen {
+            let dir = paths
+                .config_file
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| paths.data_dir.clone());
+            match chirp_core::import_picture(&src, &dir) {
+                Ok(kept) => cfg.picture = Some(kept.to_string_lossy().to_string()),
+                Err(e) => {
+                    show(self.l.t("error", &[("reason", &e.to_string())]));
+                    return;
+                }
+            }
+        }
+        cfg.hold_boot = if later { chirp_core::boot_time() } else { None };
+        if let Err(e) = cfg.save(&paths.config_file) {
+            show(self.l.t("error", &[("reason", &e.to_string())]));
+            return;
+        }
+        trace(&format!("save source={} later={later}", cfg.source.name()));
+        show(self.l.t(if later { "saved-later" } else { "saved" }, &[]));
+        self.load_picture_settings(&cfg);
+        if later {
+            self.refresh();
+        } else {
+            self.update(true);
+        }
     }
 
     /// Save, then show the new placement or caption on the current picture.
@@ -1008,6 +1206,7 @@ impl Ui {
                         l.t("already-current", &[("title", &ui::title(l, &picture))])
                     }
                     Ok(Ok(Outcome::Paused { until })) => l.t("paused", &[("date", &until)]),
+                    Ok(Ok(Outcome::Held)) => l.t("held", &[]),
                     Ok(Ok(Outcome::Unchanged { reason, .. })) => {
                         l.t("unchanged", &[("reason", &reason)])
                     }

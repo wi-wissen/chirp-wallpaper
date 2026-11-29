@@ -193,6 +193,16 @@ pub fn machine_program_dir() -> PathBuf {
     PathBuf::from("/opt/chirp-wallpaper")
 }
 
+/// Picture chooser of the Windows app; the GNOME app uses GTK's own.
+pub fn choose_picture(_label: &str) -> Option<std::path::PathBuf> {
+    None
+}
+
+/// Colour chooser of the Windows app; the GNOME app uses GTK's own.
+pub fn choose_color(_initial: [u8; 3]) -> Option<[u8; 3]> {
+    None
+}
+
 /// Open the folder containing a file.
 pub fn show_in_folder(file: &Path) {
     if let Some(dir) = file.parent() {

@@ -47,9 +47,18 @@ enum Cmd {
     },
     /// Change settings.
     Config {
-        /// Where the pictures come from.
+        /// What is shown.
         #[arg(long)]
         source: Option<SourceArg>,
+        /// Own picture (JPEG or PNG) for `--source picture`; a copy is kept.
+        #[arg(long)]
+        picture: Option<PathBuf>,
+        /// Colour as `#RRGGBB` for `--source color`.
+        #[arg(long)]
+        color: Option<String>,
+        /// Save, but leave the screen as it is until the computer restarts.
+        #[arg(long)]
+        until_restart: bool,
         /// Bing region such as `de-DE`, or `auto`.
         #[arg(long)]
         market: Option<String>,
@@ -83,8 +92,12 @@ enum ResolutionArg {
 enum SourceArg {
     /// The Bing picture of the day.
     Bing,
-    /// The landscape background of the Microsoft Edge new tab page.
+    /// A landscape from the Microsoft Edge new tab page.
     Edge,
+    /// Own picture (`--picture`).
+    Picture,
+    /// A solid colour (`--color`).
+    Color,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -103,6 +116,9 @@ fn main() -> ExitCode {
         Cmd::Seal { image, title } => run_seal(&l, &paths, image, &title, cli.quiet),
         Cmd::Config {
             source,
+            picture,
+            color,
+            until_restart,
             market,
             resolution,
             desktop,
@@ -113,6 +129,7 @@ fn main() -> ExitCode {
             &l,
             &paths,
             source,
+            (picture, color, until_restart),
             market,
             resolution,
             desktop,
@@ -150,7 +167,7 @@ fn system_locale() -> Option<String> {
 }
 
 fn run_apply(l: &Localizer, paths: &Paths, machine: bool, quiet: bool) -> CmdResult {
-    let mut cfg = Config::load(&paths.config_files).map_err(|e| e.to_string())?;
+    let mut cfg = Config::load_for(paths).map_err(|e| e.to_string())?;
     if machine {
         cfg.desktop = false;
     }
@@ -213,6 +230,12 @@ fn run_apply(l: &Localizer, paths: &Paths, machine: bool, quiet: bool) -> CmdRes
                         &[("title", &chirp_native::ui::title(l, &picture))]
                     )
                 );
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+        Outcome::Held => {
+            if !quiet {
+                println!("{}", l.t("held", &[]));
             }
             Ok(ExitCode::SUCCESS)
         }
@@ -329,6 +352,7 @@ fn run_config(
     l: &Localizer,
     paths: &Paths,
     source: Option<SourceArg>,
+    (picture, color, until_restart): (Option<PathBuf>, Option<String>, bool),
     market: Option<String>,
     resolution: Option<ResolutionArg>,
     desktop: Option<OnOff>,
@@ -343,8 +367,30 @@ fn run_config(
         cfg.source = match s {
             SourceArg::Bing => chirp_core::Source::Bing,
             SourceArg::Edge => chirp_core::Source::Edge,
+            SourceArg::Picture => chirp_core::Source::Picture,
+            SourceArg::Color => chirp_core::Source::Color,
         };
     }
+    if let Some(src) = picture {
+        let dir = paths
+            .config_file
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| paths.data_dir.clone());
+        let kept = chirp_core::import_picture(&src, &dir).map_err(|e| e.to_string())?;
+        cfg.picture = Some(kept.to_string_lossy().to_string());
+    }
+    if let Some(c) = color {
+        if chirp_core::config::parse_color(&c).is_none() {
+            return Err(format!("{c}: #RRGGBB"));
+        }
+        cfg.color = c;
+    }
+    cfg.hold_boot = if until_restart {
+        chirp_core::boot_time()
+    } else {
+        None
+    };
     if let Some(m) = market {
         cfg.market = m;
     }

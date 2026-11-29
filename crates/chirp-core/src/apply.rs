@@ -37,6 +37,8 @@ pub enum Outcome {
         picture: Picture,
         warnings: Vec<(Target, String)>,
     },
+    /// Nothing changes until the computer restarts ("from the next restart").
+    Held,
     /// Updates are paused.
     Paused { until: String },
     /// No new picture could be loaded; the screen was left as it is.
@@ -82,8 +84,9 @@ pub fn apply(
         &crate::today(),
         trigger,
         match cfg.source {
-            crate::Source::Bing => &crate::bing::fetch_latest,
             crate::Source::Edge => &crate::edge::fetch_latest,
+            // Own picture and colour need no download (see `apply_with`).
+            _ => &crate::bing::fetch_latest,
         },
         &download,
     )
@@ -109,7 +112,15 @@ pub fn apply_with(
         });
     }
 
+    if cfg.is_held(crate::boot_time()) {
+        return Ok(Outcome::Held);
+    }
+
     state.last_attempt = Some(crate::now_rfc3339());
+
+    if !cfg.source.is_daily() {
+        return apply_local(cfg, paths, platform, today, trigger, state);
+    }
 
     let picture = match fetch(market, cfg.resolution) {
         Ok(p) => p,
@@ -163,6 +174,136 @@ pub fn apply_with(
         Outcome::AlreadyCurrent { picture, warnings }
     } else {
         Outcome::Updated { picture, warnings }
+    })
+}
+
+/// Own picture or colour: nothing to download.
+fn apply_local(
+    cfg: &Config,
+    paths: &Paths,
+    platform: &dyn Platform,
+    today: &str,
+    trigger: Trigger,
+    mut state: State,
+) -> Result<Outcome> {
+    let (picture, file) = match local_picture(cfg, paths, today) {
+        Ok(found) => found,
+        Err(e) => return unchanged(cfg, paths, platform, &mut state, e),
+    };
+    let seen = state.daily_id.as_deref() == Some(picture.id.as_str())
+        && state.current_file.as_deref().is_some_and(is_usable);
+    if trigger == Trigger::Automatic && seen {
+        state.last_success = state.last_attempt.clone();
+        state.last_error = None;
+        state.offline = false;
+        state.save(&paths.state_file())?;
+        return Ok(Outcome::AlreadyCurrent {
+            picture,
+            warnings: Vec::new(),
+        });
+    }
+    let warnings = set_screens(cfg, platform, &file);
+    let enabled = usize::from(cfg.desktop) + usize::from(cfg.lockscreen);
+    if enabled > 0 && warnings.len() == enabled {
+        let reason = warnings[0].1.clone();
+        return unchanged(cfg, paths, platform, &mut state, Error::Platform(reason));
+    }
+    let already = state.current.as_ref().is_some_and(|c| c.id == picture.id);
+    state.current = Some(picture.clone());
+    state.current_file = Some(file);
+    state.daily_id = Some(picture.id.clone());
+    state.last_success = state.last_attempt.clone();
+    state.last_error = None;
+    state.offline = false;
+    state.save(&paths.state_file())?;
+    Ok(if already {
+        Outcome::AlreadyCurrent { picture, warnings }
+    } else {
+        Outcome::Updated { picture, warnings }
+    })
+}
+
+/// The own picture or the colour as a picture file in the cache.
+pub fn local_picture(cfg: &Config, paths: &Paths, today: &str) -> Result<(Picture, PathBuf)> {
+    std::fs::create_dir_all(paths.images_dir())?;
+    let (id, source, file) = match cfg.source {
+        crate::Source::Color => {
+            let [r, g, b] = cfg.rgb();
+            let id = format!("color-{r:02X}{g:02X}{b:02X}");
+            let file = paths.images_dir().join(format!("{id}.png"));
+            if !is_usable(&file) {
+                image::RgbImage::from_pixel(1920, 1080, image::Rgb([r, g, b]))
+                    .save_with_format(&file, image::ImageFormat::Png)
+                    .map_err(|e| Error::Format(e.to_string()))?;
+            }
+            (id, "color", file)
+        }
+        _ => {
+            let src = cfg
+                .picture
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| Error::Config("no picture chosen".into()))?;
+            let meta = std::fs::metadata(src)?;
+            let stamp = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            let id = format!(
+                "picture-{:016x}",
+                fnv(&format!("{src}|{}|{stamp}", meta.len()))
+            );
+            let file = paths.images_dir().join(format!("{id}.jpg"));
+            if !is_usable(&file) {
+                let img = image::open(src).map_err(|e| Error::Format(format!("picture: {e}")))?;
+                img.to_rgb8()
+                    .save_with_format(&file, image::ImageFormat::Jpeg)
+                    .map_err(|e| Error::Format(e.to_string()))?;
+            }
+            (id, "picture", file)
+        }
+    };
+    let picture = Picture {
+        id,
+        source: source.into(),
+        market: String::new(),
+        date: today.into(),
+        // The apps name it ("Solid colour", "Own picture") in their language.
+        title: String::new(),
+        caption: String::new(),
+        copyright: String::new(),
+        description: None,
+        info_url: None,
+        image_url: String::new(),
+        fallback_url: None,
+        thumb_url: None,
+        note: None,
+    };
+    Ok((picture, file))
+}
+
+/// Copy a chosen picture into `dir/own-picture/` (as JPEG, same name), so it
+/// stays even if the original is moved, and every user can read it.
+pub fn import_picture(src: &Path, dir: &Path) -> Result<PathBuf> {
+    let img = image::open(src).map_err(|e| Error::Format(format!("picture: {e}")))?;
+    let folder = dir.join("own-picture");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder)?;
+    let stem = src
+        .file_stem()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_else(|| "picture".into());
+    let dest = folder.join(format!("{stem}.jpg"));
+    img.to_rgb8()
+        .save_with_format(&dest, image::ImageFormat::Jpeg)
+        .map_err(|e| Error::Format(e.to_string()))?;
+    Ok(dest)
+}
+
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0000_0100_0000_01b3)
     })
 }
 
@@ -833,6 +974,185 @@ mod tests {
         .unwrap();
         let shown = platform.desktop.borrow()[0].clone();
         assert!(shown.to_string_lossy().ends_with("edge-A.jpg"), "{shown:?}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn colour_needs_no_download() {
+        let dir = temp("colour");
+        let paths = Paths::in_dir(&dir);
+        let cfg = Config {
+            source: crate::Source::Color,
+            color: "#0063B1".into(),
+            ..Config::default()
+        };
+        let platform = FakePlatform::default();
+        let fetch = |_: &str, _: Resolution| -> Result<Picture> { panic!("must not fetch") };
+        let no_dl = |_: &str, _: &Path| -> Result<()> { panic!("must not download") };
+        let out = apply_with(
+            &cfg,
+            &paths,
+            &platform,
+            "de-DE",
+            "2026-11-29",
+            Trigger::Manual,
+            &fetch,
+            &no_dl,
+        )
+        .unwrap();
+        assert!(matches!(out, Outcome::Updated { .. }));
+        let shown = platform.desktop.borrow()[0].clone();
+        let img = image::open(&shown).unwrap().to_rgb8();
+        assert_eq!(img.get_pixel(10, 10).0, [0x00, 0x63, 0xB1]);
+        assert_eq!(platform.lock.borrow()[0], shown);
+        // An hourly check leaves it alone.
+        let again = apply_with(
+            &cfg,
+            &paths,
+            &platform,
+            "de-DE",
+            "2026-11-30",
+            Trigger::Automatic,
+            &fetch,
+            &no_dl,
+        )
+        .unwrap();
+        assert!(matches!(again, Outcome::AlreadyCurrent { .. }));
+        assert_eq!(platform.desktop.borrow().len(), 1);
+        // Back to Bing: the next check sets the picture of the day.
+        let bing = Config::default();
+        let today = |_: &str, _: Resolution| Ok(sample("2026-11-30"));
+        let out = apply_with(
+            &bing,
+            &paths,
+            &platform,
+            "de-DE",
+            "2026-11-30",
+            Trigger::Automatic,
+            &today,
+            &write_jpeg,
+        )
+        .unwrap();
+        assert!(matches!(out, Outcome::Updated { .. }));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn own_picture_is_copied_and_set() {
+        let dir = temp("own");
+        let paths = Paths::in_dir(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let original = dir.join("logo.png");
+        image::RgbImage::from_pixel(64, 36, image::Rgb([200, 10, 10]))
+            .save(&original)
+            .unwrap();
+        let kept = import_picture(&original, &dir.join("conf")).unwrap();
+        std::fs::remove_file(&original).unwrap();
+        let cfg = Config {
+            source: crate::Source::Picture,
+            picture: Some(kept.to_string_lossy().to_string()),
+            caption: true,
+            ..Config::default()
+        };
+        let platform = FakePlatform::default();
+        let fetch = |_: &str, _: Resolution| -> Result<Picture> { panic!("must not fetch") };
+        let out = apply_with(
+            &cfg,
+            &paths,
+            &platform,
+            "de-DE",
+            "2026-11-29",
+            Trigger::Manual,
+            &fetch,
+            &write_jpeg,
+        )
+        .unwrap();
+        let Outcome::Updated { picture, .. } = out else {
+            panic!("{out:?}")
+        };
+        assert_eq!(picture.source, "picture");
+        // No caption: the picture has no title.
+        let shown = platform.desktop.borrow()[0].clone();
+        assert!(!shown.to_string_lossy().contains("caption"));
+        assert!(image::open(&shown).unwrap().to_rgb8().get_pixel(5, 5).0[0] > 180);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn missing_own_picture_changes_nothing() {
+        let dir = temp("own-missing");
+        let paths = Paths::in_dir(&dir);
+        let cfg = Config {
+            source: crate::Source::Picture,
+            picture: Some(dir.join("gone.jpg").to_string_lossy().to_string()),
+            ..Config::default()
+        };
+        let platform = FakePlatform::default();
+        let fetch = |_: &str, _: Resolution| -> Result<Picture> { panic!("must not fetch") };
+        let out = apply_with(
+            &cfg,
+            &paths,
+            &platform,
+            "de-DE",
+            "2026-11-29",
+            Trigger::Manual,
+            &fetch,
+            &write_jpeg,
+        )
+        .unwrap();
+        assert!(matches!(out, Outcome::Unchanged { .. }));
+        assert!(platform.desktop.borrow().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn held_until_restart_changes_nothing() {
+        let dir = temp("held");
+        let paths = Paths::in_dir(&dir);
+        let boot = crate::boot_time();
+        assert!(
+            boot.is_some(),
+            "the start time must be known on Linux and Windows"
+        );
+        let cfg = Config {
+            hold_boot: boot,
+            ..Config::default()
+        };
+        let platform = FakePlatform::default();
+        let fetch = |_: &str, _: Resolution| -> Result<Picture> { panic!("must not fetch") };
+        for trigger in [Trigger::Automatic, Trigger::Manual] {
+            let out = apply_with(
+                &cfg,
+                &paths,
+                &platform,
+                "de-DE",
+                "2026-11-29",
+                trigger,
+                &fetch,
+                &write_jpeg,
+            )
+            .unwrap();
+            assert_eq!(out, Outcome::Held);
+        }
+        assert!(platform.desktop.borrow().is_empty());
+        // After a restart (another start time) it works again.
+        let restarted = Config {
+            hold_boot: boot.map(|b| b - 86_400),
+            ..Config::default()
+        };
+        let today = |_: &str, _: Resolution| Ok(sample("2026-11-29"));
+        let out = apply_with(
+            &restarted,
+            &paths,
+            &platform,
+            "de-DE",
+            "2026-11-29",
+            Trigger::Automatic,
+            &today,
+            &write_jpeg,
+        )
+        .unwrap();
+        assert!(matches!(out, Outcome::Updated { .. }));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

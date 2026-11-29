@@ -30,10 +30,6 @@ export global Tr {
     in property <string> settings-clear-button: "Remove …";
     in property <string> clear-confirm-title: "Remove stored data?";
     in property <string> clear-confirm-text: "";
-    in property <string> settings-unsetup: "Remove setup for all users";
-    in property <string> settings-unsetup-desc: "";
-    in property <string> unsetup-confirm-title: "Remove setup for all users?";
-    in property <string> unsetup-confirm-text: "";
     in property <string> remove-button: "Remove";
     in property <string> history-empty: "Pictures of the last days appear here.";
     in property <string> history-use: "Use";
@@ -44,24 +40,21 @@ export global Tr {
     in property <string> settings-lockscreen: "Lock screen";
     in property <string> settings-lockscreen-desc: "";
     in property <string> settings-picture: "Picture";
-    in property <string> settings-source: "Picture source";
-    in property <string> settings-source-desc: "";
+    in property <string> settings-show-desc: "What desktop and lock screen show.";
+    in property <string> picture-choose: "Choose picture …";
+    in property <string> picture-none: "No picture chosen";
+    in property <string> color-choose: "Choose a colour";
+    in property <string> color-custom: "Custom colour";
+    in property <string> color-custom-button: "Choose colour …";
+    in property <string> save: "Save";
+    in property <string> save-later: "From the next restart";
+    in property <string> save-later-desc: "";
+    in property <string> settings-machine-note: "";
     in property <string> settings-region: "Picture region";
     in property <string> settings-region-desc: "";
     in property <string> settings-resolution: "Resolution";
     in property <string> settings-pause: "Pause picture changes";
     in property <string> settings-pause-desc: "";
-    in property <string> settings-admin: "All users";
-    in property <string> settings-admin-title: "Set up for all users";
-    in property <string> settings-admin-desc: "";
-    in property <string> settings-admin-button: "Set up …";
-    in property <string> admin-confirm-title: "Set up for all users?";
-    in property <string> admin-confirm-intro: "";
-    in property <string> admin-step-copy: "";
-    in property <string> admin-step-lock: "";
-    in property <string> admin-step-signin: "";
-    in property <string> admin-confirm-uac: "";
-    in property <string> admin-confirm-ok: "Continue";
     in property <string> cancel: "Cancel";
     in property <string> label-baseline: "Baseline picture";
     in property <string> about-text: "";
@@ -73,6 +66,126 @@ export struct HistoryItem {
     thumb: image,
     title: string,
     date: string,
+}
+
+export struct ChoiceItem {
+    title: string,
+    desc: string,
+}
+
+export struct ColorItem {
+    value: color,
+    name: string,
+}
+
+// One choice of what is shown: a card with a round mark, title and description.
+component ChoiceCard inherits Rectangle {
+    in property <string> title;
+    in property <string> desc;
+    in property <bool> checked;
+    callback clicked;
+    min-height: 62px;
+    border-radius: 6px;
+    border-width: root.checked ? 2px : 1px;
+    border-color: root.checked ? Palette.accent-background : Palette.color-scheme == ColorScheme.dark ? #ffffff18 : #0000001a;
+    background: touch.has-hover ? Palette.foreground.transparentize(0.95) : Palette.color-scheme == ColorScheme.dark ? #ffffff0d : #ffffffb3;
+    accessible-role: button;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    accessible-label: root.title;
+    accessible-description: root.desc;
+    accessible-action-default => {
+        root.clicked();
+    }
+    HorizontalLayout {
+        padding: 12px;
+        padding-left: 14px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 18px;
+                height: 18px;
+                border-radius: 9px;
+                border-width: root.checked ? 5px : 1px;
+                border-color: root.checked ? Palette.accent-background : Palette.foreground.transparentize(0.45);
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            spacing: 2px;
+            Text {
+                text: root.title;
+                font-size: 14px;
+                font-weight: 600;
+                wrap: word-wrap;
+                color: Palette.foreground;
+            }
+            Text {
+                text: root.desc;
+                font-size: 12px;
+                wrap: word-wrap;
+                color: Palette.foreground.transparentize(0.35);
+            }
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component Swatch inherits Rectangle {
+    in property <color> value;
+    in property <string> name;
+    in property <bool> selected;
+    callback clicked;
+    width: 36px;
+    height: 36px;
+    border-radius: 4px;
+    background: root.value;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Palette.foreground : #00000020;
+    accessible-role: button;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-label: root.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+    if root.selected: Rectangle {
+        x: 3px;
+        y: 3px;
+        width: parent.width - 6px;
+        height: parent.height - 6px;
+        border-radius: 2px;
+        border-width: 2px;
+        border-color: #ffffff;
+    }
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Eight colours side by side; `first` is the index of the first one.
+component SwatchRow inherits HorizontalLayout {
+    in property <[ColorItem]> items;
+    in property <int> first;
+    in-out property <int> selected-index;
+    spacing: 6px;
+    alignment: start;
+    for item[i] in root.items: Swatch {
+        value: item.value;
+        name: item.name;
+        selected: root.selected-index == root.first + i;
+        clicked => {
+            root.selected-index = root.first + i;
+        }
+    }
 }
 
 component NavItem inherits Rectangle {
@@ -216,8 +329,16 @@ export component AppWindow inherits Window {
     in-out property <bool> autostart;
     in-out property <bool> desktop;
     in-out property <bool> lockscreen;
-    in property <[string]> sources;
-    in-out property <int> source-index;
+    // What is shown (kept here until "Save")
+    in property <[ChoiceItem]> choices;
+    in-out property <int> choice;
+    in property <string> pic-file;
+    in property <[ColorItem]> colors1;
+    in property <[ColorItem]> colors2;
+    in property <[ColorItem]> colors3;
+    in-out property <int> color-index;
+    in property <color> custom-color;
+    in property <string> save-status;
     in property <[string]> regions;
     in-out property <int> region-index;
     in property <[string]> resolutions: ["4K (UHD)", "Full HD (1080p)"];
@@ -234,8 +355,7 @@ export component AppWindow inherits Window {
     in-out property <bool> save-copies;
 
     in property <string> toast;
-    in-out property <bool> confirm-admin;
-    // 1: remove my stored data, 2: remove the setup for all users
+    // 1: remove my stored data
     in-out property <int> confirm-remove;
     in property <bool> machine-setup;
 
@@ -245,10 +365,11 @@ export component AppWindow inherits Window {
     callback open-history(int);
     callback display-changed();
     callback clear-data();
-    callback remove-machine();
+    callback choose-picture();
+    callback choose-color();
+    callback save-picture(bool);
     callback settings-changed();
     callback pause-changed();
-    callback setup-machine();
     callback open-website();
     callback open-source();
 
@@ -634,52 +755,6 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
-                        }
-                    }
-                    Rectangle {
-                        height: 10px;
-                    }
-                    SectionTitle {
-                        text: Tr.settings-picture;
-                    }
-                    VerticalLayout {
-                        VerticalLayout {
-                            spacing: 4px;
-                            Row {
-                                title: Tr.settings-source;
-                                description: Tr.settings-source-desc;
-                                ComboBox {
-                                    width: min(260px, max(150px, sv2.visible-width * 0.3));
-                                    model: root.sources;
-                                    current-index <=> root.source-index;
-                                    selected => {
-                                        root.settings-changed();
-                                    }
-                                }
-                            }
-                            Row {
-                                title: Tr.settings-region;
-                                description: Tr.settings-region-desc;
-                                ComboBox {
-                                    width: min(260px, max(150px, sv2.visible-width * 0.3));
-                                    model: root.regions;
-                                    current-index <=> root.region-index;
-                                    selected => {
-                                        root.settings-changed();
-                                    }
-                                }
-                            }
-                            Row {
-                                title: Tr.settings-resolution;
-                                ComboBox {
-                                    width: min(260px, max(150px, sv2.visible-width * 0.3));
-                                    model: root.resolutions;
-                                    current-index <=> root.resolution-index;
-                                    selected => {
-                                        root.settings-changed();
-                                    }
-                                }
-                            }
                             Row {
                                 title: Tr.settings-pause;
                                 description: Tr.settings-pause-desc;
@@ -692,6 +767,144 @@ export component AppWindow inherits Window {
                                     }
                                 }
                             }
+                        }
+                    }
+                    Rectangle {
+                        height: 10px;
+                    }
+                    SectionTitle {
+                        text: Tr.settings-picture;
+                    }
+                    Text {
+                        text: Tr.settings-show-desc;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                        color: Palette.foreground.transparentize(0.35);
+                    }
+                    VerticalLayout {
+                        spacing: 4px;
+                        for r in [0, 2]: HorizontalLayout {
+                            spacing: 4px;
+                            for c in [0, 1]: ChoiceCard {
+                                horizontal-stretch: 1;
+                                width: (sv2.visible-width - 64px - 4px) / 2;
+                                title: root.choices[r + c].title;
+                                desc: root.choices[r + c].desc;
+                                checked: root.choice == r + c;
+                                clicked => {
+                                    root.choice = r + c;
+                                }
+                            }
+                        }
+                        if root.choice <= 1: Row {
+                            title: Tr.settings-region;
+                            description: Tr.settings-region-desc;
+                            ComboBox {
+                                width: min(260px, max(150px, sv2.visible-width * 0.3));
+                                model: root.regions;
+                                current-index <=> root.region-index;
+                            }
+                        }
+                        if root.choice <= 1: Row {
+                            title: Tr.settings-resolution;
+                            ComboBox {
+                                width: min(260px, max(150px, sv2.visible-width * 0.3));
+                                model: root.resolutions;
+                                current-index <=> root.resolution-index;
+                            }
+                        }
+                        if root.choice == 2: Row {
+                            title: root.pic-file != "" ? root.pic-file : Tr.picture-none;
+                            Button {
+                                text: Tr.picture-choose;
+                                clicked => {
+                                    root.choose-picture();
+                                }
+                            }
+                        }
+                        if root.choice == 3: Card {
+                            height: swatches.preferred-height;
+                            swatches := VerticalLayout {
+                                padding: 12px;
+                                padding-left: 18px;
+                                padding-right: 18px;
+                                spacing: 6px;
+                                Text {
+                                    text: Tr.color-choose;
+                                    font-size: 14px;
+                                    color: Palette.foreground;
+                                }
+                                SwatchRow {
+                                    items: root.colors1;
+                                    first: 0;
+                                    selected-index <=> root.color-index;
+                                }
+                                SwatchRow {
+                                    items: root.colors2;
+                                    first: 8;
+                                    selected-index <=> root.color-index;
+                                }
+                                SwatchRow {
+                                    items: root.colors3;
+                                    first: 16;
+                                    selected-index <=> root.color-index;
+                                }
+                            }
+                        }
+                        if root.choice == 3: Row {
+                            title: Tr.color-custom;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                if root.color-index < 0: Swatch {
+                                    value: root.custom-color;
+                                    name: Tr.color-custom;
+                                    selected: true;
+                                }
+                                Button {
+                                    text: Tr.color-custom-button;
+                                    clicked => {
+                                        root.choose-color();
+                                    }
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-top: 6px;
+                            spacing: 8px;
+                            alignment: start;
+                            Button {
+                                text: Tr.save;
+                                primary: true;
+                                enabled: !root.busy;
+                                clicked => {
+                                    root.save-picture(false);
+                                }
+                            }
+                            Button {
+                                text: Tr.save-later;
+                                enabled: !root.busy;
+                                clicked => {
+                                    root.save-picture(true);
+                                }
+                            }
+                        }
+                        if root.save-status != "": Text {
+                            text: root.save-status;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            color: Palette.foreground;
+                        }
+                        Text {
+                            text: Tr.save-later-desc;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            color: Palette.foreground.transparentize(0.35);
+                        }
+                        if root.is-windows && root.machine-setup: Text {
+                            text: Tr.settings-machine-note;
+                            font-size: 12px;
+                            wrap: word-wrap;
+                            color: Palette.foreground.transparentize(0.35);
                         }
                     }
                     Rectangle {
@@ -756,28 +969,6 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    if root.is-windows: Rectangle {
-                        height: 10px;
-                    }
-                    if root.is-windows: SectionTitle {
-                        text: Tr.settings-admin;
-                    }
-                    if root.is-windows: VerticalLayout {
-                        VerticalLayout {
-                            spacing: 4px;
-                            Row {
-                                title: Tr.settings-admin-title;
-                                description: Tr.settings-admin-desc;
-                                Button {
-                                    text: Tr.settings-admin-button;
-                                    enabled: !root.busy;
-                                    clicked => {
-                                        root.confirm-admin = true;
-                                    }
-                                }
-                            }
-                        }
-                    }
                     Rectangle {
                         height: 10px;
                     }
@@ -794,17 +985,6 @@ export component AppWindow inherits Window {
                                 enabled: !root.busy;
                                 clicked => {
                                     root.confirm-remove = 1;
-                                }
-                            }
-                        }
-                        if root.is-windows && root.machine-setup: Row {
-                            title: Tr.settings-unsetup;
-                            description: Tr.settings-unsetup-desc;
-                            Button {
-                                text: Tr.settings-clear-button;
-                                enabled: !root.busy;
-                                clicked => {
-                                    root.confirm-remove = 2;
                                 }
                             }
                         }
@@ -898,73 +1078,6 @@ export component AppWindow inherits Window {
         }
     }
 
-    // Explain what "set up for all users" does before Windows asks for rights
-    if root.confirm-admin: Rectangle {
-        background: #00000060;
-        TouchArea { }
-        Rectangle {
-            width: min(560px, parent.width - 48px);
-            height: dialog.preferred-height;
-            border-radius: 8px;
-            background: Palette.background;
-            drop-shadow-blur: 24px;
-            drop-shadow-color: #00000050;
-            dialog := VerticalLayout {
-                padding: 24px;
-                spacing: 12px;
-                Text {
-                    text: Tr.admin-confirm-title;
-                    font-size: 20px;
-                    font-weight: 600;
-                    wrap: word-wrap;
-                    color: Palette.foreground;
-                }
-                Text {
-                    text: Tr.admin-confirm-intro;
-                    wrap: word-wrap;
-                    color: Palette.foreground;
-                }
-                for step in [Tr.admin-step-copy, Tr.admin-step-lock, Tr.admin-step-signin]: HorizontalLayout {
-                    spacing: 8px;
-                    Text {
-                        text: "•";
-                        color: Palette.foreground;
-                    }
-                    Text {
-                        text: step;
-                        wrap: word-wrap;
-                        horizontal-stretch: 1;
-                        color: Palette.foreground;
-                    }
-                }
-                Text {
-                    text: Tr.admin-confirm-uac;
-                    wrap: word-wrap;
-                    font-size: 12px;
-                    color: Palette.foreground.transparentize(0.35);
-                }
-                HorizontalLayout {
-                    padding-top: 8px;
-                    spacing: 8px;
-                    alignment: end;
-                    Button {
-                        text: Tr.cancel;
-                        clicked => {
-                            root.confirm-admin = false;
-                        }
-                    }
-                    Button {
-                        text: Tr.admin-confirm-ok;
-                        primary: true;
-                        clicked => {
-                            root.confirm-admin = false;
-                            root.setup-machine();
-                        }
-                    }
-                }
-            }
-        }
-    }
     // Ask before removing anything.
     if root.confirm-remove != 0: Rectangle {
         background: #00000060;
@@ -980,14 +1093,14 @@ export component AppWindow inherits Window {
                 padding: 24px;
                 spacing: 12px;
                 Text {
-                    text: root.confirm-remove == 1 ? Tr.clear-confirm-title : Tr.unsetup-confirm-title;
+                    text: Tr.clear-confirm-title;
                     font-size: 20px;
                     font-weight: 600;
                     wrap: word-wrap;
                     color: Palette.foreground;
                 }
                 Text {
-                    text: root.confirm-remove == 1 ? Tr.clear-confirm-text : Tr.unsetup-confirm-text;
+                    text: Tr.clear-confirm-text;
                     wrap: word-wrap;
                     color: Palette.foreground;
                 }
@@ -1005,13 +1118,8 @@ export component AppWindow inherits Window {
                         text: Tr.remove-button;
                         primary: true;
                         clicked => {
-                            if root.confirm-remove == 1 {
-                                root.confirm-remove = 0;
-                                root.clear-data();
-                            } else {
-                                root.confirm-remove = 0;
-                                root.remove-machine();
-                            }
+                            root.confirm-remove = 0;
+                            root.clear-data();
                         }
                     }
                 }

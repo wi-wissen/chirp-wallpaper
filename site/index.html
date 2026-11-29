@@ -78,13 +78,14 @@ footer { padding-block: 48px; color: var(--muted); font-size: 0.9rem; }
   <div class="wrap">
     <div class="brand"><img src="logo.svg" alt=""><span>chirp wallpaper</span></div>
     <h1 data-i18n="headline">A new picture every morning.</h1>
-    <p class="lede" data-i18n="lede">Chirp Wallpaper sets the daily Bing picture as your desktop background and lock screen, in 4K, with the story behind it. Free and open source. No installation, no account, no administrator rights.</p>
+    <p class="lede" data-i18n="lede">Chirp Wallpaper sets the daily Bing picture as your desktop background and lock screen, in 4K, with the story behind it. Or a landscape from Microsoft Edge, your own picture or a calm colour. Free and open source, no account.</p>
     <div class="buttons">
-      <a class="btn primary" href="https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper.exe" data-i18n="dl-win">Download for Windows</a>
+      <a class="btn primary" href="https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper-Setup.exe" data-i18n="dl-win">Download for Windows</a>
+      <a class="btn secondary" href="https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper.exe" data-i18n="dl-portable">Windows, portable</a>
       <a class="btn secondary" href="https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper.flatpak" data-i18n="dl-linux">Linux (Flatpak)</a>
       <a class="btn secondary" href="https://github.com/wi-wissen/chirp-wallpaper" data-i18n="source">Source code</a>
     </div>
-    <p class="small"><span data-i18n="early">Windows 10 and 11: one file, about 10 MB. Linux: Flatpak for GNOME.</span> <span id="version"></span></p>
+    <p class="small"><span data-i18n="early">Windows 10 and 11: installer for all users, or portable without installation for your account only. Linux: Flatpak for GNOME.</span> <span id="version"></span></p>
   </div>
 </header>
 
@@ -108,31 +109,30 @@ footer { padding-block: 48px; color: var(--muted); font-size: 0.9rem; }
 
   <section>
     <h2 data-i18n="start">Get started</h2>
-    <p data-i18n="start-p">Download ChirpWallpaper.exe and double-click it. Under Settings, turn on “Start automatically at sign-in”: the app then waits in the notification area and changes the picture every day. No shortcut in the Startup folder needed.</p>
+    <p data-i18n="start-p">Install it with ChirpWallpaper-Setup.exe: it starts at every sign-in, waits in the notification area and changes the picture every day. Or download the portable ChirpWallpaper.exe, double-click it and turn on “Start automatically at sign-in” under Settings.</p>
   </section>
 
   <section>
     <h2 data-i18n="schools">For all users of a computer</h2>
-    <p data-i18n="schools-p">On shared computers, choose Settings → “Set up for all users” once. The app is copied to Program Files, the lock and sign-in screen show the picture for everyone, and the app starts for every account. Administrators can do the same with the command line program.</p>
-    <pre><code>chirp config --machine --market de-DE
-chirp install --machine
-chirp apply --machine</code></pre>
+    <p data-i18n="schools-p">The installer sets it up for every account, also new ones, and shows the picture on the lock and sign-in screen for everyone. It asks what to show: Bing, Edge, your own picture or a solid colour. For computers that are reset at every start: save a colour, then choose the picture source with “From the next restart”. Every start then begins with the colour until the new picture is loaded. Administrators can install silently:</p>
+    <pre><code>ChirpWallpaper-Setup.exe /VERYSILENT /PICTURE=color:#0063B1</code></pre>
   </section>
 </main>
 
 <footer class="wrap">
-  <p data-i18n="footer">Chirp Wallpaper is not affiliated with Microsoft. Pictures and texts come from Bing and belong to their photographers. MIT licence.</p>
+  <p data-i18n="footer">Chirp Wallpaper is not affiliated with Microsoft. Pictures and texts come from Bing or Microsoft Edge and belong to their photographers. MIT licence.</p>
 </footer>
 
 <script>
 const T = {
   de: {
     "headline": "Jeden Morgen ein neues Bild.",
-    "lede": "Chirp Wallpaper setzt das tägliche Bing-Bild als Desktop-Hintergrund und Sperrbildschirm, in 4K und mit der Geschichte dahinter. Kostenlos und Open Source. Keine Installation, kein Konto, keine Administratorrechte.",
+    "lede": "Chirp Wallpaper setzt das tägliche Bing-Bild als Desktop-Hintergrund und Sperrbildschirm, in 4K und mit der Geschichte dahinter. Oder eine Landschaft aus Microsoft Edge, ein eigenes Bild oder eine ruhige Farbe. Kostenlos und Open Source, ohne Konto.",
     "dl-win": "Für Windows herunterladen",
     "dl-linux": "Linux (Flatpak)",
+    "dl-portable": "Windows, portabel",
     "source": "Quellcode",
-    "early": "Windows 10 und 11: eine Datei, etwa 10 MB. Linux: Flatpak für GNOME.",
+    "early": "Windows 10 und 11: Installation für alle Benutzer oder portabel ohne Installation nur für dein Konto. Linux: Flatpak für GNOME.",
     "what": "Was es kann",
     "f1h": "Desktop und Sperrbildschirm",
     "f1p": "Dasselbe Bild auf beiden, automatisch bei der Anmeldung und jede Stunde.",
@@ -143,10 +143,10 @@ const T = {
     "f4h": "Offline? Kein Problem",
     "f4p": "Wenn kein neues Bild geladen werden kann, ändert sich nichts. Die App merkt sich den Grund und zeigt ihn an.",
     "start": "Loslegen",
-    "start-p": "ChirpWallpaper.exe herunterladen und doppelklicken. Unter Einstellungen „Bei der Anmeldung automatisch starten“ einschalten: Die App wartet dann im Infobereich und wechselt das Bild jeden Tag. Eine Verknüpfung im Autostart-Ordner ist nicht nötig.",
+    "start-p": "Mit ChirpWallpaper-Setup.exe installieren: Die App startet bei jeder Anmeldung, wartet im Infobereich und wechselt das Bild jeden Tag. Oder die portable ChirpWallpaper.exe herunterladen, doppelklicken und unter Einstellungen „Bei der Anmeldung automatisch starten“ einschalten.",
     "schools": "Für alle Benutzer eines Rechners",
-    "schools-p": "Auf gemeinsam genutzten Rechnern einmal Einstellungen → „Für alle Benutzer einrichten“ wählen. Die App wird nach „Programme“ kopiert, Sperr- und Anmeldebildschirm zeigen das Bild für alle, und die App startet für jedes Konto. Admins können dasselbe mit dem Kommandozeilen-Programm erledigen.",
-    "footer": "Chirp Wallpaper steht in keiner Verbindung zu Microsoft. Bilder und Texte stammen von Bing und gehören den Fotografinnen und Fotografen. MIT-Lizenz."
+    "schools-p": "Der Installer richtet die App für jedes Konto ein, auch für neue, und zeigt das Bild für alle auf Sperr- und Anmeldebildschirm. Er fragt, was gezeigt werden soll: Bing, Edge, ein eigenes Bild oder eine Volltonfarbe. Für Rechner, die bei jedem Start zurückgesetzt werden: eine Farbe speichern, dann die Bildquelle mit „Ab dem nächsten Neustart“ wählen. Jeder Start beginnt dann mit der Farbe, bis das neue Bild geladen ist. Admins können still installieren:",
+    "footer": "Chirp Wallpaper steht in keiner Verbindung zu Microsoft. Bilder und Texte stammen von Bing oder Microsoft Edge und gehören den Fotografinnen und Fotografen. MIT-Lizenz."
   }
 };
 const english = {};

@@ -70,20 +70,40 @@ pub fn pause_index(until: Option<&str>, today: &str) -> i32 {
     }
 }
 
-/// Picture sources in the order of the settings list.
-pub const SOURCES: &[(chirp_core::Source, &str)] = &[
-    (chirp_core::Source::Bing, "source-bing"),
-    (chirp_core::Source::Edge, "source-edge"),
+/// What can be shown, in the order of the settings: (source, name, description).
+pub const SOURCES: &[(chirp_core::Source, &str, &str)] = &[
+    (chirp_core::Source::Bing, "source-bing", "source-bing-desc"),
+    (chirp_core::Source::Edge, "source-edge", "source-edge-desc"),
+    (
+        chirp_core::Source::Picture,
+        "source-picture",
+        "source-picture-desc",
+    ),
+    (
+        chirp_core::Source::Color,
+        "source-color",
+        "source-color-desc",
+    ),
+];
+
+/// The colours Windows 11 offers for a solid background.
+pub const COLORS: &[&str] = &[
+    "#FF8C00", "#E81123", "#D13438", "#C30052", "#BF0077", "#9A0089", "#881798", "#744DA9",
+    "#10893E", "#107C10", "#018574", "#2D7D9A", "#0063B1", "#6B69D6", "#8E8CD8", "#8764B8",
+    "#038387", "#486860", "#525E54", "#7E735F", "#4C4A48", "#515C6B", "#4A5459", "#000000",
 ];
 
 pub fn source_index(source: chirp_core::Source) -> i32 {
-    SOURCES.iter().position(|(s, _)| *s == source).unwrap_or(0) as i32
+    SOURCES
+        .iter()
+        .position(|(s, _, _)| *s == source)
+        .unwrap_or(0) as i32
 }
 
 pub fn source_from(index: i32) -> chirp_core::Source {
     SOURCES
         .get(index.max(0) as usize)
-        .map(|(s, _)| *s)
+        .map(|(s, _, _)| *s)
         .unwrap_or_default()
 }
 
@@ -93,6 +113,10 @@ pub fn title(l: &Localizer, p: &Picture) -> String {
         p.title.clone()
     } else if p.source == "edge" {
         l.t("edge-title", &[])
+    } else if p.source == "picture" {
+        l.t("source-picture", &[])
+    } else if p.source == "color" {
+        l.t("source-color", &[])
     } else {
         p.date.clone()
     }
@@ -103,7 +127,7 @@ pub fn meta_line(p: &Picture) -> String {
     let source = match p.source.as_str() {
         "bing" => "Bing",
         "edge" => "Microsoft Edge",
-        "custom" => "",
+        "custom" | "picture" | "color" => "",
         other => other,
     };
     [source, p.market.as_str(), p.date.as_str()]
@@ -131,6 +155,9 @@ pub fn status_line(l: &Localizer, cfg: &Config, state: &State, today: &str) -> (
     if cfg.is_paused(today) {
         let until = cfg.paused_until.clone().unwrap_or_default();
         return (l.t("paused", &[("date", &until)]), false);
+    }
+    if cfg.is_held(chirp_core::boot_time()) {
+        return (l.t("held", &[]), false);
     }
     if state.offline {
         // Not an error: the apps try again by themselves.
@@ -192,6 +219,14 @@ mod tests {
             chirp_core::Source::Edge
         );
         assert_eq!(source_from(9), chirp_core::Source::Bing);
+        let colour = Picture {
+            source: "color".into(),
+            id: "color-0063B1".into(),
+            market: String::new(),
+            ..p
+        };
+        assert_eq!(title(&l, &colour), "Volltonfarbe");
+        assert_eq!(meta_line(&colour), "2026-11-26");
     }
 
     #[test]

@@ -3,15 +3,17 @@
 # Chirp Wallpaper
 
 The daily Bing picture as desktop background **and** lock screen, for Windows 10/11 and GNOME.
-Free, open source (MIT), one small program: no installation, no account, no administrator rights.
+Free, open source (MIT). Installed for all users, or as one small portable program without
+administrator rights.
 
 * **4K**: downloads the largest version Bing offers (usually 3840×2160), falls back to 1920×1080.
 * **The story behind the picture**: title, place, copyright, a short text, “Learn more” link, text to copy.
 * **21 languages**, picked from the system language (English otherwise). Pictures and texts follow your Bing region.
-* **Second source**: instead of Bing, the landscapes of the Microsoft Edge new tab page, a new one
-  every day with its title (4K; choose it under Settings → Picture source).
+* **What is shown**: the Bing picture of the day, a landscape from the Microsoft Edge new tab page (a new one
+  every day, with its title), your own picture or a solid colour.
+* **From the next restart**: save a choice but leave the screen as it is until the computer restarts.
 * **Offline-safe**: if no new picture can be loaded, nothing on screen changes; the app says why.
-* **For all users of a computer**: one click sets up the lock and sign-in screen and the app for every account.
+* **For all users of a computer**: the installer sets up the lock and sign-in screen and the app for every account.
 
 > Chirp Wallpaper is not affiliated with Microsoft. Pictures and texts come from Bing (or Microsoft Edge) and belong to their photographers.
 
@@ -19,7 +21,8 @@ Free, open source (MIT), one small program: no installation, no account, no admi
 
 | | File |
 |---|---|
-| **Windows app** | [ChirpWallpaper.exe](https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper.exe) |
+| **Windows, install for all users** | [ChirpWallpaper-Setup.exe](https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper-Setup.exe) |
+| **Windows, portable (your account only)** | [ChirpWallpaper.exe](https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper.exe) |
 | Windows command line | [chirp-windows-x64.exe](https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/chirp-windows-x64.exe) |
 | **Linux app (GNOME), Flatpak** | [ChirpWallpaper.flatpak](https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/ChirpWallpaper.flatpak) |
 | Linux command line | [chirp-linux-x86_64.tar.gz](https://github.com/wi-wissen/chirp-wallpaper/releases/latest/download/chirp-linux-x86_64.tar.gz) |
@@ -28,19 +31,25 @@ Free, open source (MIT), one small program: no installation, no account, no admi
 
 ![Windows app](site/screenshots/windows-today.png)
 
-Download `ChirpWallpaper.exe`, put it anywhere (e.g. a `Programs` folder in your profile) and double-click it.
+Two ways, the same app:
+
+* **Install** with `ChirpWallpaper-Setup.exe` (administrator rights): for all users of the computer, see below.
+* **Portable**: download `ChirpWallpaper.exe`, put it anywhere (e.g. a `Programs` folder in your profile) and
+  double-click it. No installation, no administrator rights; it only changes your own account.
 
 * **Today**: the picture and its story (select the text to copy it), *Update now*, *Learn more*.
 * **History**: pictures of the last days; *Open* shows one in your picture viewer, *Use* sets it until the next picture of the day appears.
-* **Settings**: start automatically, desktop and/or lock screen, picture region, 4K or Full HD, pause,
+* **Settings → Picture**: Bing, Microsoft Edge, your own picture or a solid colour (the colours Windows offers,
+  or any other). *Save* applies it now; *From the next restart* saves it but leaves the screen as it is until the
+  computer restarts. Bing and Edge: picture region, 4K or Full HD.
+* **Settings**: start automatically, desktop and/or lock screen, pause,
   fit (fill, fit, stretch, center, span), all screens or the main screen only, title and place written into the picture
   (corner of your choice; the copyright stays in the app), keep a copy of every picture in `Pictures\Chirp Wallpaper`.
 * **Notification area**: open, *Learn more* about today's picture, update now, quit.
 * **Remove stored data** (Settings → Data): deletes pictures, history, settings and autostart of this app for your
-  account and quits. *Remove setup for all users* undoes the setup below (administrator rights).
+  account and quits.
 * **When it checks**: at start, when a new day begins, after the computer wakes from sleep, and otherwise every hour.
   An automatic check only changes the background when a new picture of the day appears.
-* **Set up for all users** (needs administrator rights, asks via UAC): see below.
 
 **Starting with Windows:** turn on *Start automatically at sign-in* in the settings. The app then starts hidden
 (`--background`), lives in the notification area and checks for a new picture at start and every hour.
@@ -48,16 +57,25 @@ A click on the tray icon opens the window; closing the window keeps it running i
 No shortcut in the Startup folder is needed (one would open the window at every sign-in).
 Starting the app a second time just brings the open window to the front.
 
-## Set up for all users
+## Installed for all users
 
-On shared computers, choose **Settings → Set up for all users** once (administrator rights needed). This
+`ChirpWallpaper-Setup.exe` asks what to show (Bing, Edge, own picture or colour) and then
 
-1. copies the app to `C:\Program Files\Chirp Wallpaper`,
-2. stores the region and resolution for the whole computer,
-3. adds a start-up task (and an hourly one) running as SYSTEM: it downloads the picture into
+1. installs the app to `C:\Program Files\Chirp Wallpaper` with a Start menu entry,
+2. stores what is shown for the whole computer (`%ProgramData%\ChirpWallpaper\config.toml`); the users'
+   own settings cannot override it, changing it in the app asks for administrator rights,
+3. adds a start-up task (and an hourly one) running as SYSTEM: it loads the picture into
    `%ProgramData%\ChirpWallpaper` and sets the lock screen for everyone, also before sign-in (`PersonalizationCSP`),
-4. starts the app hidden at every sign-in of every account, also new ones (nobody has to switch it on),
-   which sets that user's desktop from the shared download.
+4. starts the app hidden at every sign-in of every account, also new ones, which sets that user's desktop.
+
+Uninstall it in the Windows settings like any other program.
+
+Silent installation, e.g. for deployment: `ChirpWallpaper-Setup.exe /VERYSILENT /PICTURE=color:#0063B1`
+(`/PICTURE=bing`, `edge`, `color:#RRGGBB` or `file:C:\path\picture.jpg`).
+
+**Preparing a computer image that is reset at every start:** choose a solid colour and *Save*, then the picture
+source you want and *From the next restart*, then finish the image. Every start then shows the colour first,
+until the app has loaded the new picture.
 
 Without internet nothing changes: the picture already on the computer stays. Accounts that never had a picture,
 e.g. new ones, get the computer's latest picture instead of the Windows default. The app tells which picture is
@@ -77,6 +95,9 @@ chirp install      # change automatically at sign-in and every hour
 chirp uninstall
 chirp config --market de-DE --resolution uhd --lockscreen on
 chirp config --source edge               # Microsoft Edge landscapes instead of Bing
+chirp config --source color --color "#0063B1"
+chirp config --source picture --picture C:\Pictures\logo.png
+chirp config --source bing --until-restart   # takes effect at the next restart
 chirp config --pause-until 2026-12-24
 chirp config --resume
 ```
@@ -93,7 +114,8 @@ Exit code `2` means "no new picture, nothing changed". A `chirp.toml` next to th
 | User pictures | `%LOCALAPPDATA%\chirp-wallpaper` | `~/.local/share/chirp-wallpaper` |
 | Machine settings and pictures | `%ProgramData%\ChirpWallpaper` | `/etc/chirp-wallpaper`, `/var/lib/chirp-wallpaper` |
 
-Settings are merged: defaults → machine → portable → user.
+Settings are merged: defaults → machine → portable → user. When installed for all users, what is shown
+(`source`, `picture`, `color`, `market`, `resolution`, `hold_boot`) comes from the machine settings.
 
 ## GNOME app
 

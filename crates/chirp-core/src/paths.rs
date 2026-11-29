@@ -87,6 +87,23 @@ impl Paths {
         }
     }
 
+    /// The machine-wide config file (written when set up for all users).
+    pub fn machine_config_file(&self) -> PathBuf {
+        self.config_files
+            .first()
+            .filter(|f| **f != self.config_file)
+            .cloned()
+            .unwrap_or_else(machine_config_file)
+    }
+
+    /// Like [`Paths::in_dir`], with a machine config file first; used by tests.
+    pub fn in_dir_with_machine(dir: &Path) -> Self {
+        Self {
+            config_files: vec![dir.join("machine.toml"), dir.join("config.toml")],
+            ..Self::in_dir(dir)
+        }
+    }
+
     /// Everything inside one folder; used by tests.
     pub fn in_dir(dir: &Path) -> Self {
         Self {

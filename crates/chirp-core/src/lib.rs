@@ -17,10 +17,12 @@ pub mod schedule;
 pub mod state;
 
 pub use apply::{
-    apply, complete_history, copies_dir, history, reapply, use_cached, CachedPicture, Outcome,
-    Platform, Target, Trigger,
+    apply, complete_history, copies_dir, history, import_picture, reapply, use_cached,
+    CachedPicture, Outcome, Platform, Target, Trigger,
 };
-pub use config::{Config, Corner, Fit, Layout, Resolution, Screens, Source};
+pub use config::{
+    Config, Corner, Fit, Layout, Resolution, Screens, Source, DEFAULT_COLOR, PICTURE_KEYS,
+};
 pub use paths::{Paths, Scope};
 pub use picture::Picture;
 pub use schedule::Schedule;
@@ -53,6 +55,36 @@ pub fn today() -> String {
     now.date()
         .format(time::macros::format_description!("[year]-[month]-[day]"))
         .unwrap_or_default()
+}
+
+/// When the computer was started, in seconds since 1970 (a few seconds
+/// exact). Used for "leave the screen alone until the next restart".
+pub fn boot_time() -> Option<i64> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    #[cfg(windows)]
+    {
+        #[link(name = "kernel32")]
+        extern "system" {
+            fn GetTickCount64() -> u64;
+        }
+        // SAFETY: GetTickCount64 has no arguments and cannot fail.
+        let up = unsafe { GetTickCount64() } / 1000;
+        Some(now - up as i64)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = now;
+        std::fs::read_to_string("/proc/stat")
+            .ok()?
+            .lines()
+            .find_map(|l| l.strip_prefix("btime "))
+            .and_then(|v| v.trim().parse().ok())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = now;
+        None
+    }
 }
 
 /// The current time as RFC 3339, used for timestamps in the state file.

@@ -274,6 +274,66 @@ def scenario_edge_source(home):
     return c
 
 
+def boot_time():
+    for line in open("/proc/stat", encoding="ascii"):
+        if line.startswith("btime "):
+            return int(line.split()[1])
+    raise RuntimeError("no btime in /proc/stat")
+
+
+def write_config(home, text):
+    config = home / "config/chirp-wallpaper"
+    config.mkdir(parents=True, exist_ok=True)
+    (config / "config.toml").write_text(text, encoding="utf-8")
+
+
+def scenario_color_source(home):
+    """Solid colour: shown without any download, named in the app's language,
+    and the settings show the picture section with the colour chosen."""
+    write_config(home, 'source = "color"\ncolor = "#0063B1"\n')
+    run = Run("color-source", home)
+    run.wait_for("has_picture=true", 20)
+    time.sleep(0.5)
+    shots = [run.shot(0, OUT / "color-source-today.png")]
+    run.stop()
+    ev = run.events()
+    settings = Run("color-source", home, page=2, size="1040x1500", offline_for=10_000)
+    shots.append(settings.shot(3, OUT / "color-source-settings.png"))
+    settings.stop()
+    c = Check("color-source")
+    c.that(first(ev, "snapshot has_picture=true") is not None, "colour appears")
+    c.that(not any("error=true" in e for _, e in ev), "no error shown")
+    c.that(any(e.startswith("toast=") and "Volltonfarbe" in e for _, e in ev),
+           "announced as solid colour")
+    log = (home / "fake-bing.log").read_text(encoding="utf-8") if (home / "fake-bing.log").exists() else ""
+    c.that("HPImageArchive" not in log and "/th?id=" not in log, "nothing is downloaded")
+    from PIL import Image
+    pngs = list((home / "data/chirp-wallpaper/images").glob("color-*.png"))
+    c.that(len(pngs) == 1 and Image.open(pngs[0]).getpixel((5, 5))[:3] == (0x00, 0x63, 0xB1),
+           "the picture has exactly the chosen colour")
+    strip(shots, OUT / "color-source.png", ["today", "settings"])
+    return c
+
+
+def scenario_held(home):
+    """"From the next restart": in this session nothing is loaded or changed,
+    the app says so calmly; no error."""
+    write_config(home, f'source = "bing"\nhold_boot = {boot_time()}\n')
+    run = Run("held", home)
+    time.sleep(4)
+    shots = [run.shot(0, OUT / "held-today.png")]
+    run.stop()
+    ev = run.events()
+    c = Check("held")
+    log = (home / "fake-bing.log").read_text(encoding="utf-8") if (home / "fake-bing.log").exists() else ""
+    c.that("HPImageArchive" not in log, "no picture is fetched until the restart")
+    c.that(not any("error=true" in e for _, e in ev), "no error shown")
+    c.that(any("Neustart" in e for _, e in ev if e.startswith(("snapshot", "toast="))),
+           "says that nothing changes until the next restart")
+    strip(shots, OUT / "held.png", ["today"])
+    return c
+
+
 def seed_history(home, days=5):
     """Copy the loaded picture as older days, so the history has several cards."""
     import json
@@ -338,7 +398,9 @@ def main():
                      ("stale-error", scenario_stale_error),
                      ("offline-start", None),
                      ("offline-with-picture", scenario_offline_with_picture),
-                     ("edge-source", None)]:
+                     ("edge-source", None),
+                     ("color-source", None),
+                     ("held", None)]:
         if wanted and name not in wanted:
             continue
         print(name)
@@ -350,6 +412,11 @@ def main():
             fresh = OUT / "home-edge"
             fresh.mkdir()
             checks.append(scenario_edge_source(fresh))
+        elif name in ("color-source", "held"):
+            fresh = OUT / f"home-{name}"
+            fresh.mkdir()
+            checks.append({"color-source": scenario_color_source,
+                           "held": scenario_held}[name](fresh))
         else:
             checks.append(fn(home))
     if not GNOME and (not wanted or "layout" in wanted):

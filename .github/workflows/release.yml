@@ -79,6 +79,22 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: cp target/${{ matrix.target }}/release/${{ matrix.binary }} ${{ matrix.asset }}
+      - name: Installer
+        if: matrix.package == 'chirp-app'
+        shell: pwsh
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DAppVersion=$env:VERSION" "/DExeSource=..\target\${{ matrix.target }}\release\ChirpWallpaper.exe" installer\ChirpWallpaper.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item target\installer\ChirpWallpaper-Setup.exe ChirpWallpaper-Setup.exe
+      - uses: actions/upload-artifact@v4
+        if: matrix.package == 'chirp-app'
+        with:
+          name: ChirpWallpaper-Setup.exe
+          path: ChirpWallpaper-Setup.exe
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: |
