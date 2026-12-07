@@ -1,4 +1,4 @@
-; Chirp Wallpaper installer (Inno Setup 6).
+﻿; Chirp Wallpaper installer (Inno Setup 6).
 ;
 ;   iscc /DAppVersion=0.3.0 /DExeSource=..\target\release\ChirpWallpaper.exe installer\ChirpWallpaper.iss
 ;
@@ -99,7 +99,7 @@ var
   FileButton: TNewButton;
   ColorLabel: TNewStaticText;
   ColorBox: TNewComboBox;
-  ColorPreview: TPanel;
+  ColorPreview: TBitmapImage;
   Colors: array[0..23] of String;
 
 procedure FillColors;
@@ -130,7 +130,7 @@ begin
   Result := (Length(Text) = 7) and (Text[1] = '#');
   if Result then
     for I := 2 to 7 do
-      if Pos(Uppercase(Text[I]), '0123456789ABCDEF') = 0 then
+      if Pos(Uppercase(Copy(Text, I, 1)), '0123456789ABCDEF') = 0 then
         Result := False;
 end;
 
@@ -155,7 +155,7 @@ begin
   ColorBox.Visible := Source = 3;
   ColorPreview.Visible := Source = 3;
   if ColorBox.ItemIndex >= 0 then
-    ColorPreview.Color := HexToColor(ColorBox.Items[ColorBox.ItemIndex]);
+    ColorPreview.BackColor := HexToColor(ColorBox.Items[ColorBox.ItemIndex]);
 end;
 
 procedure SourceClick(Sender: TObject);
@@ -271,14 +271,13 @@ begin
     ColorBox.Items.Add(Colors[I]);
   ColorBox.ItemIndex := DefaultColor;
   ColorBox.OnChange := @ColorChange;
-  ColorPreview := TPanel.Create(PicturePage);
+  { An empty picture area shows just its background colour. }
+  ColorPreview := TBitmapImage.Create(PicturePage);
   ColorPreview.Parent := PicturePage.Surface;
   ColorPreview.Left := ScaleX(210);
   ColorPreview.Top := Top;
   ColorPreview.Width := ScaleX(80);
   ColorPreview.Height := ScaleY(23);
-  ColorPreview.BevelOuter := bvNone;
-  ColorPreview.ParentBackground := False;
 
   Note := TNewStaticText.Create(PicturePage);
   Note.Parent := PicturePage.Surface;

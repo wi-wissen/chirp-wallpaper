@@ -48,6 +48,55 @@ jobs:
         with:
           name: ChirpWallpaper-Setup.exe
           path: target/installer/ChirpWallpaper-Setup.exe
+      # A real installation on this Windows machine: silent, German with a
+      # colour, then English with an own picture; check and uninstall each.
+      - name: Install, check, uninstall
+        shell: pwsh
+        run: |
+          $setup = "target\installer\ChirpWallpaper-Setup.exe"
+          $exe = "$env:ProgramFiles\Chirp Wallpaper\ChirpWallpaper.exe"
+          $data = "$env:ProgramData\ChirpWallpaper"
+          $runKey = 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Run'
+          $csp = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\PersonalizationCSP'
+          function Install($lang, $picture) {
+            $p = Start-Process $setup -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',"/LANG=$lang","/PICTURE=$picture","/LOG=install-$lang.log"
+            Get-Content "install-$lang.log" -Tail 25
+            if ($p.ExitCode -ne 0) { throw "setup ($lang) exit code $($p.ExitCode)" }
+            if (-not (Test-Path $exe)) { throw "program not installed" }
+            $run = (Get-ItemProperty $runKey).ChirpWallpaper
+            if ($run -notlike '*--background*') { throw "no start at sign-in: $run" }
+            schtasks /Query /TN "Chirp Wallpaper (System)" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw "no start-up task" }
+            if (Test-Path "$env:TEMP\chirp-setup-error.txt") { Get-Content "$env:TEMP\chirp-setup-error.txt"; throw "setup error" }
+            Get-Content "$data\config.toml"
+          }
+          function Uninstall {
+            $u = Start-Process "$env:ProgramFiles\Chirp Wallpaper\unins000.exe" -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART'
+            if ($u.ExitCode -ne 0) { throw "uninstall exit code $($u.ExitCode)" }
+            Start-Sleep 5
+            if (Test-Path $exe) { throw "program still there" }
+            if ((Get-ItemProperty $runKey).ChirpWallpaper) { throw "start at sign-in still registered" }
+            schtasks /Query /TN "Chirp Wallpaper (System)" 2>$null | Out-Null
+            if ($LASTEXITCODE -eq 0) { throw "start-up task still there" }
+            if ((Get-ItemProperty $csp -ErrorAction SilentlyContinue).LockScreenImagePath) { throw "lock screen setting left" }
+          }
+
+          Install 'de' 'color:#0063B1'
+          $cfg = Get-Content "$data\config.toml" -Raw
+          if ($cfg -notmatch 'source = "color"' -or $cfg -notmatch '#0063B1') { throw "colour not stored" }
+          $lock = (Get-ItemProperty $csp).LockScreenImagePath
+          "lock screen: $lock"
+          if ($lock -notlike '*color-0063B1*') { throw "lock screen not set to the colour" }
+          Uninstall
+
+          Install 'en' "file:$PWD\assets\icon-256.png"
+          $cfg = Get-Content "$data\config.toml" -Raw
+          if ($cfg -notmatch 'source = "picture"') { throw "own picture not stored" }
+          if (-not (Test-Path "$data\own-picture\icon-256.jpg")) { throw "own picture not copied" }
+          $lock = (Get-ItemProperty $csp).LockScreenImagePath
+          "lock screen: $lock"
+          if ($lock -notlike '*picture-*') { throw "lock screen not set to the own picture" }
+          Uninstall
 
   ui:
     name: UI scenarios
