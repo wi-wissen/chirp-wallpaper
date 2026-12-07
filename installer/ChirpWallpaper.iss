@@ -148,7 +148,9 @@ procedure UpdateControls;
 var
   Source: Integer;
 begin
-  Log('update controls');
+  { Checking a choice while the page is still being built calls this too. }
+  if (FileEdit = nil) or (ColorBox = nil) or (ColorPreview = nil) then
+    Exit;
   Source := SelectedSource;
   FileEdit.Visible := Source = 2;
   FileButton.Visible := Source = 2;
@@ -184,7 +186,6 @@ var
   Value, Hex: String;
   I: Integer;
 begin
-  Log('apply parameter');
   Value := ExpandConstant('{param:PICTURE|}');
   if Value = '' then
     Exit;
@@ -223,19 +224,12 @@ var
   Note: TNewStaticText;
 begin
   FillColors;
-  Log('picture page 1');
   PicturePage := CreateCustomPage(wpSelectDir, CustomMessage('PictureTitle'), CustomMessage('PictureDesc'));
-  Log('picture page 2');
   Captions[0] := CustomMessage('SourceBing');
-  Log('picture page 3');
   Captions[1] := CustomMessage('SourceEdge');
-  Log('picture page 4');
   Captions[2] := CustomMessage('SourcePicture');
-  Log('picture page 5');
   Captions[3] := CustomMessage('SourceColor');
-  Log('picture page 6');
   Top := 0;
-  Log('picture page 7');
   for I := 0 to 3 do
   begin
     SourceButtons[I] := TNewRadioButton.Create(PicturePage);
@@ -249,98 +243,55 @@ begin
     Top := Top + ScaleY(26);
   end;
   SourceButtons[0].Checked := True;
-  Log('picture page 8');
   Top := Top + ScaleY(8);
-  Log('picture page 9');
 
   FileEdit := TNewEdit.Create(PicturePage);
-  Log('picture page 10');
   FileEdit.Parent := PicturePage.Surface;
-  Log('picture page 11');
   FileEdit.Left := ScaleX(18);
-  Log('picture page 12');
   FileEdit.Top := Top;
-  Log('picture page 13');
   FileEdit.Width := PicturePage.SurfaceWidth - ScaleX(18) - ScaleX(150);
-  Log('picture page 14');
   FileButton := TNewButton.Create(PicturePage);
-  Log('picture page 15');
   FileButton.Parent := PicturePage.Surface;
-  Log('picture page 16');
   FileButton.Caption := CustomMessage('PictureChoose');
-  Log('picture page 17');
   FileButton.Left := PicturePage.SurfaceWidth - ScaleX(140);
-  Log('picture page 18');
   FileButton.Top := Top - ScaleY(1);
-  Log('picture page 19');
   FileButton.Width := ScaleX(140);
-  Log('picture page 20');
   FileButton.Height := ScaleY(25);
-  Log('picture page 21');
   FileButton.OnClick := @FileButtonClick;
-  Log('picture page 22');
 
   ColorLabel := TNewStaticText.Create(PicturePage);
-  Log('picture page 23');
   ColorLabel.Parent := PicturePage.Surface;
-  Log('picture page 24');
   ColorLabel.Caption := CustomMessage('ColorLabel');
-  Log('picture page 25');
   ColorLabel.Left := ScaleX(18);
-  Log('picture page 26');
   ColorLabel.Top := Top + ScaleY(3);
-  Log('picture page 27');
   ColorBox := TNewComboBox.Create(PicturePage);
-  Log('picture page 28');
   ColorBox.Parent := PicturePage.Surface;
-  Log('picture page 29');
   ColorBox.Style := csDropDownList;
-  Log('picture page 30');
   ColorBox.Left := ScaleX(80);
-  Log('picture page 31');
   ColorBox.Top := Top;
-  Log('picture page 32');
   ColorBox.Width := ScaleX(120);
-  Log('picture page 33');
   for I := 0 to ColorCount - 1 do
     ColorBox.Items.Add(Colors[I]);
   ColorBox.ItemIndex := DefaultColor;
-  Log('picture page 34');
   ColorBox.OnChange := @ColorChange;
-  Log('picture page 35');
   { An empty picture area shows just its background colour. }
   ColorPreview := TBitmapImage.Create(PicturePage);
-  Log('picture page 36');
   ColorPreview.Parent := PicturePage.Surface;
-  Log('picture page 37');
   ColorPreview.Left := ScaleX(210);
-  Log('picture page 38');
   ColorPreview.Top := Top;
-  Log('picture page 39');
   ColorPreview.Width := ScaleX(80);
-  Log('picture page 40');
   ColorPreview.Height := ScaleY(23);
-  Log('picture page 41');
 
   Note := TNewStaticText.Create(PicturePage);
-  Log('picture page 42');
   Note.Parent := PicturePage.Surface;
-  Log('picture page 43');
   Note.Caption := CustomMessage('LaterNote');
-  Log('picture page 44');
   Note.Left := 0;
-  Log('picture page 45');
   Note.Top := Top + ScaleY(44);
-  Log('picture page 46');
   Note.Width := PicturePage.SurfaceWidth;
-  Log('picture page 47');
   Note.WordWrap := True;
-  Log('picture page 48');
 
   ApplyParameter;
-  Log('picture page 49');
   UpdateControls;
-  Log('picture page 50');
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;
