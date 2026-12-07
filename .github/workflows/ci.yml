@@ -101,6 +101,60 @@ jobs:
           # The last check leaves schtasks' "not found" exit code behind.
           exit 0
 
+      # What a person sees on Windows: the installer's picture page and the
+      # installed app. The screenshots are uploaded for review.
+      - name: Screenshots
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          New-Item -ItemType Directory -Force shots | Out-Null
+          function Shot($name) {
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $bmp.Save("shots\$name.png")
+            "shot $name ($($b.Width)x$($b.Height))"
+          }
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          & $iscc /Q "/DAppVersion=0.0.0" "/DScreenshot" "/DExeSource=..\target\release\ChirpWallpaper.exe" installer\ChirpWallpaper.iss
+          $shell = New-Object -ComObject WScript.Shell
+          foreach ($lang in 'de', 'en') {
+            $p = Start-Process target\installer\ChirpWallpaper-Setup-Screenshot.exe -PassThru -ArgumentList "/LANG=$lang"
+            Start-Sleep 6
+            Shot "setup-$lang-bing"
+            # Choose "solid colour" with the keyboard: Down three times.
+            $null = $shell.AppActivate($p.Id)
+            Start-Sleep 1
+            $shell.SendKeys('{DOWN}{DOWN}{DOWN}')
+            Start-Sleep 2
+            Shot "setup-$lang-color"
+            $shell.SendKeys('{UP}')
+            Start-Sleep 2
+            Shot "setup-$lang-picture"
+            Get-Process | Where-Object { $_.ProcessName -like 'ChirpWallpaper-Setup-Screenshot*' } | Stop-Process -Force
+            Start-Sleep 2
+          }
+
+          # The installed app (blue for everyone), today and settings.
+          $p = Start-Process target\installer\ChirpWallpaper-Setup.exe -Wait -PassThru -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/LANG=de','/PICTURE=color:#0063B1'
+          $exe = "$env:ProgramFiles\Chirp Wallpaper\ChirpWallpaper.exe"
+          foreach ($page in 0, 2) {
+            $env:CHIRP_PAGE = "$page"
+            $env:CHIRP_WINDOW = "1000x720"
+            $app = Start-Process $exe -PassThru
+            Start-Sleep 10
+            Shot "app-page$page"
+            Stop-Process -Id $app.Id -Force
+            Start-Sleep 2
+          }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-screenshots
+          path: shots/
+
   ui:
     name: UI scenarios
     runs-on: ubuntu-latest

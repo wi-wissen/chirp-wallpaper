@@ -31,11 +31,17 @@ PrivilegesRequired=admin
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir=..\target\installer
+#ifdef Screenshot
+; Test build for CI screenshots: opens directly on the picture page.
+OutputBaseFilename=ChirpWallpaper-Setup-Screenshot
+DisableDirPage=yes
+#else
 OutputBaseFilename=ChirpWallpaper-Setup
+LicenseFile=..\LICENSE
+#endif
 SetupIconFile=..\assets\icon.ico
 UninstallDisplayIcon={app}\ChirpWallpaper.exe
 UninstallDisplayName=Chirp Wallpaper
-LicenseFile=..\LICENSE
 WizardStyle=modern
 Compression=lzma2
 SolidCompression=yes
