@@ -97,6 +97,9 @@ jobs:
           "lock screen: $lock"
           if ($lock -notlike '*picture-*') { throw "lock screen not set to the own picture" }
           Uninstall
+          "installed, checked and removed twice"
+          # The last check leaves schtasks' "not found" exit code behind.
+          exit 0
 
   ui:
     name: UI scenarios
